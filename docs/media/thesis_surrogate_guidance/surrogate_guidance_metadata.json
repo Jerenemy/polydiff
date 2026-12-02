@@ -1,0 +1,67 @@
+{
+  "case_order": [
+    "unguided",
+    "surrogate-clean",
+    "surrogate-noisy",
+    "surrogate-noisy+t"
+  ],
+  "clean_surrogate_checkpoint": {
+    "best_epoch": 2,
+    "best_val_mae": 0.10463668762333692,
+    "noise_enabled": false,
+    "path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0003__thesis-clean-pilot-no-t-pocket-surrogate-no-t-pairs-train/pocket_surrogate_best.pt",
+    "timestep_conditioning": false
+  },
+  "device": "cpu",
+  "evaluation": {
+    "base_seed": 4400,
+    "clean_surrogate_checkpoint_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0003__thesis-clean-pilot-no-t-pocket-surrogate-no-t-pairs-train/pocket_surrogate_best.pt",
+    "eval_pockets_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/data/pocket_conditioning/pocket-fit-conditioning/eval_pockets.npz",
+    "guidance_scale": 8.0,
+    "guidance_schedule": "all",
+    "n_steps": 50,
+    "noisy_surrogate_checkpoint_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0002__pocket-fit-conditioning-no-t-pocket-surrogate-no-t-pairs-train/pocket_surrogate_best.pt",
+    "noisy_t_surrogate_checkpoint_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0001__pocket-fit-conditioning-with-t-pocket-surrogate-with-t-pairs-train/pocket_surrogate_best.pt",
+    "note": "All-step guidance is used here because it stresses the noisy-state mismatch directly. That regime cleanly separates clean-trained and noisy-trained surrogate guidance in this pilot evaluation.",
+    "num_eval_pockets": 8,
+    "num_samples_per_pocket": 64,
+    "prior_checkpoint_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/run_0021__pocket-fit-prior-mlp-hexagons/diffusion_final.pt",
+    "reference_data_path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/data/raw/hexagons.npz"
+  },
+  "noisy_surrogate_checkpoint": {
+    "best_epoch": 24,
+    "best_val_mae": 1.640428729686886,
+    "noise_enabled": true,
+    "path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0002__pocket-fit-conditioning-no-t-pocket-surrogate-no-t-pairs-train/pocket_surrogate_best.pt",
+    "timestep_conditioning": false
+  },
+  "noisy_t_surrogate_checkpoint": {
+    "best_epoch": 18,
+    "best_val_mae": 1.6031155404187738,
+    "noise_enabled": true,
+    "path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/pocket_conditioning/run_0001__pocket-fit-conditioning-with-t-pocket-surrogate-with-t-pairs-train/pocket_surrogate_best.pt",
+    "timestep_conditioning": true
+  },
+  "prior_checkpoint": {
+    "best_epoch": null,
+    "best_val_mae": null,
+    "noise_enabled": null,
+    "path": "/Users/jeremyzay/Desktop/thayer_lab_research/2026/spring_2026/polydiff/models/run_0021__pocket-fit-prior-mlp-hexagons/diffusion_final.pt",
+    "timestep_conditioning": null
+  },
+  "reward": {
+    "area_weight": 8.0,
+    "clearance_weight": 4.0,
+    "inside_temperature": 0.06,
+    "outside_weight": 3.5,
+    "sample_fractions": [
+      0.0,
+      0.25,
+      0.5,
+      0.75
+    ],
+    "success_threshold": 0.55,
+    "target_area_ratio": 0.22,
+    "target_clearance": 0.1
+  }
+}

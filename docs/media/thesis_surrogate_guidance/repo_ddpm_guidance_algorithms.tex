@@ -1,0 +1,341 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\lstdefinestyle{pythonrepo}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!70!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{orange!60!black},
+  showstringspaces=false,
+  frame=single,
+  breaklines=true,
+  columns=fullflexible
+}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Var}{\operatorname{Var}}
+
+\newcounter{algoboxctr}
+\newenvironment{algobox}[1]{%
+  \refstepcounter{algoboxctr}%
+  \par\medskip
+  \noindent\textbf{Algorithm \thealgoboxctr. #1}
+  \par\smallskip
+  \begin{enumerate}[leftmargin=1.8em,label=\arabic*.]
+}{%
+  \end{enumerate}
+  \medskip
+}
+
+\title{Repo Algorithms for DDPM Training, Sampling, and Guidance}
+\author{PolyDiff repository}
+\date{Generated from the current repository implementation}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope}
+This document summarizes the training and sampling algorithms implemented in this repository for:
+\begin{itemize}[leftmargin=1.5em]
+  \item DDPM training,
+  \item DDPM ancestral sampling,
+  \item learned guidance-model training, and
+  \item sampling-time guidance.
+\end{itemize}
+
+For each topic, the document includes:
+\begin{itemize}[leftmargin=1.5em]
+  \item a conceptual pseudocode algorithm, and
+  \item a Python-oriented implementation algorithm tied to the actual repository functions.
+\end{itemize}
+
+\section{Primary Source Files}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.33\linewidth} >{\raggedright\arraybackslash}p{0.60\linewidth}}
+\toprule
+File & Role \\
+\midrule
+\texttt{polydiff/models/diffusion.py} & Diffusion schedule, forward corruption, training loss, reverse sampler, guidance mean shift \\
+\texttt{polydiff/training/train.py} & DDPM training entrypoint and optimizer loop \\
+\texttt{polydiff/sampling/sample.py} & Sampling entrypoint, checkpoint loading, guidance assembly, output writing \\
+\texttt{polydiff/sampling/guidance.py} & Classifier, regressor, analytic, scheduled, and composite guidance definitions \\
+\texttt{polydiff/training/train\_guidance\_model.py} & Noisy-state classifier/regressor guidance-model training \\
+\bottomrule
+\end{tabular}
+
+\section{Shared Notation}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.16\linewidth} >{\raggedright\arraybackslash}p{0.76\linewidth}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$x_0$ & Clean polygon coordinates. Dense MLP batches use flattened coordinates; graph batches use node-coordinate tensors. \\
+$x_t$ & Noisy state at diffusion step $t$. \\
+$t$ & Timestep in $\{0,\dots,T-1\}$. \\
+$\beta_t$ & Forward variance at step $t$. \\
+$\alpha_t$ & $1-\beta_t$. \\
+$\bar{\alpha}_t$ & $\prod_{s=0}^t \alpha_s$. \\
+$\tilde{\beta}_t$ & DDPM posterior variance for $q(x_{t-1}\mid x_t,x_0)$. \\
+$\epsilon$ & Gaussian noise with the same shape as the corrupted coordinates. \\
+$\hat{x}_0$ & Model-implied clean-sample prediction. \\
+$\hat{\epsilon}$ & Model-implied noise prediction. \\
+$g(x_t,t)$ & Sampling-time guidance gradient returned by a guidance object. \\
+\bottomrule
+\end{tabular}
+
+\section{DDPM Training}
+\subsection{Core Equations}
+The repository uses a linear schedule:
+\begin{align}
+\beta_t &= \beta_{\mathrm{start}} + \frac{t}{T-1}\left(\beta_{\mathrm{end}} - \beta_{\mathrm{start}}\right), \\
+\alpha_t &= 1 - \beta_t, \\
+\bar{\alpha}_t &= \prod_{s=0}^{t} \alpha_s.
+\end{align}
+
+Forward corruption in \texttt{Diffusion.q\_sample} is
+\begin{equation}
+x_t = \sqrt{\bar{\alpha}_t}\,x_0 + \sqrt{1-\bar{\alpha}_t}\,\epsilon.
+\end{equation}
+
+The denoiser is trained against either:
+\begin{align}
+\mathcal{L}_{x_0} &= \left\| \hat{x}_{0,\theta}(x_t,t) - x_0 \right\|_2^2, \\
+\mathcal{L}_{\epsilon} &= \left\| \hat{\epsilon}_{\theta}(x_t,t) - \epsilon \right\|_2^2,
+\end{align}
+depending on \texttt{diffusion.prediction\_target}.
+
+\subsection{Conceptual Pseudocode}
+\begin{algobox}{DDPM Training: Conceptual Pseudocode}
+  \item Inputs: training dataset $\mathcal{D}$, denoiser $f_\theta$, and total diffusion steps $T$.
+  \item Repeat until training is complete.
+  \item Sample a clean batch $x_0 \sim \mathcal{D}$.
+  \item Sample timesteps $t \sim \mathrm{Uniform}(\{0,\dots,T-1\})$ independently for each sample.
+  \item Sample Gaussian noise $\epsilon \sim \mathcal{N}(0,I)$.
+  \item Form noisy inputs $x_t \gets \sqrt{\bar{\alpha}_t}x_0 + \sqrt{1-\bar{\alpha}_t}\epsilon$.
+  \item Predict $u_\theta \gets f_\theta(x_t,t)$.
+  \item If the prediction target is $x_0$, set $\mathcal{L} \gets \mathrm{MSE}(u_\theta, x_0)$; otherwise set $\mathcal{L} \gets \mathrm{MSE}(u_\theta, \epsilon)$.
+  \item Backpropagate $\mathcal{L}$ and update $\theta$.
+\end{algobox}
+
+\subsection{Python Implementation Algorithm}
+\begin{algobox}{\texttt{train\_from\_loaded\_config} + \texttt{Diffusion.loss}}
+  \item Input: repository config dictionary \texttt{cfg}.
+  \item Load polygon data with \texttt{load\_polygon\_dataset(data\_path)}.
+  \item If \texttt{model.type == "mlp"}, flatten fixed-size polygons into dense tensors and build a standard \texttt{TensorDataset}; otherwise keep ragged polygons and build a graph-batch loader with \texttt{collate\_polygon\_graph\_batch}.
+  \item Instantiate the denoiser with \texttt{build\_denoiser(...)} and wrap it in \texttt{Diffusion(model, DiffusionConfig(...), device)}.
+  \item Create the \texttt{Adam} optimizer and training logger.
+  \item For each epoch and each batch, call \texttt{diffusion.loss(..., return\_stats=True)} on either dense coordinates or graph coordinates.
+  \item Inside \texttt{Diffusion.loss}, sample \texttt{t}, sample \texttt{noise}, create \texttt{x\_t = q\_sample(x0, t, noise)}, run the denoiser, convert outputs to \texttt{x0\_pred} and \texttt{eps\_pred}, and choose the MSE target according to \texttt{prediction\_target}.
+  \item Run \texttt{optimizer.zero\_grad(set\_to\_none=True)}, \texttt{loss.backward()}, and \texttt{optimizer.step()}.
+  \item Log metrics, optionally run sample diagnostics, and finally save the diffusion checkpoint and run metadata.
+\end{algobox}
+
+\subsection{Implementation Notes}
+\begin{itemize}[leftmargin=1.5em]
+  \item Dense fixed-size polygons use flattened tensors with shape $(B, 2n)$.
+  \item Graph models use \texttt{PolygonGraphBatch}; timesteps are sampled per graph and then broadcast to nodes through \texttt{graph\_index}.
+  \item \texttt{Diffusion.loss} always computes both $\hat{x}_0$ and $\hat{\epsilon}$ internally for logging, even when only one is used as the training target.
+\end{itemize}
+
+\section{DDPM Sampling}
+\subsection{Core Equations}
+The repository converts the model output into a clean-sample prediction and then uses the standard DDPM posterior mean:
+\begin{align}
+\hat{x}_0 &=
+\begin{cases}
+u_\theta(x_t,t), & \text{if prediction target is } x_0, \\
+\dfrac{x_t - \sqrt{1-\bar{\alpha}_t}\,u_\theta(x_t,t)}{\sqrt{\bar{\alpha}_t}}, & \text{if prediction target is } \epsilon,
+\end{cases} \\
+\mu_\theta(x_t,t) &= c_1(t)\hat{x}_0 + c_2(t)x_t,
+\end{align}
+where the implementation stores
+\begin{align}
+c_1(t) &= \frac{\beta_t \sqrt{\bar{\alpha}_{t-1}}}{1-\bar{\alpha}_t}, \\
+c_2(t) &= \frac{\sqrt{\alpha_t}(1-\bar{\alpha}_{t-1})}{1-\bar{\alpha}_t}.
+\end{align}
+
+Sampling then uses
+\begin{equation}
+x_{t-1} = \mu_\theta(x_t,t) + \sqrt{\tilde{\beta}_t}\,z,
+\qquad z \sim \mathcal{N}(0,I).
+\end{equation}
+
+\subsection{Conceptual Pseudocode}
+\begin{algobox}{DDPM Sampling: Conceptual Pseudocode}
+  \item Inputs: trained denoiser $f_\theta$ and total reverse steps $T$.
+  \item Initialize $x_T \sim \mathcal{N}(0,I)$.
+  \item For $t = T-1, T-2, \dots, 0$, evaluate the denoiser on $(x_t,t)$.
+  \item Convert the model output into a clean-sample estimate $\hat{x}_0$.
+  \item Compute the DDPM posterior mean $\mu_\theta(x_t,t)$ from $\hat{x}_0$ and $x_t$.
+  \item Sample Gaussian noise $z \sim \mathcal{N}(0,I)$ and set $x_{t-1} \gets \mu_\theta(x_t,t) + \sqrt{\tilde{\beta}_t}z$.
+  \item Return the final state $x_0$.
+\end{algobox}
+
+\subsection{Python Implementation Algorithm}
+\begin{algobox}{\texttt{sample\_from\_loaded\_config} + \texttt{Diffusion.p\_sample\_loop}}
+  \item Input: repository sampling config \texttt{cfg}.
+  \item Resolve the checkpoint with \texttt{resolve\_checkpoint\_from\_run\_selection}.
+  \item Reconstruct the denoiser and diffusion wrapper with \texttt{load\_diffusion\_from\_checkpoint}.
+  \item Resolve the requested sample count, reverse-step count, and polygon-size distribution.
+  \item If guidance is enabled, build one or more guidance objects; otherwise keep \texttt{guidance\_grad = None}.
+  \item If the checkpoint model is an MLP, create a dense Gaussian initial state and call \texttt{diffusion.p\_sample\_loop(..., guidance\_grad=guidance\_grad)}.
+  \item Otherwise create a graph batch with \texttt{build\_polygon\_graph\_batch(num\_vertices)} and call \texttt{diffusion.p\_sample\_loop\_graph(..., guidance\_grad=guidance\_grad)}.
+  \item Inside each reverse step, \texttt{Diffusion.p\_sample} computes \texttt{model\_output}, converts it to \texttt{x0\_pred}, forms \texttt{model\_mean}, optionally shifts that mean by guidance, and samples the next state.
+  \item Reshape outputs, optionally canonicalize pose, and write the sample archive and diagnostics.
+\end{algobox}
+
+\subsection{Implementation Notes}
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{Diffusion.\_sample\_loop} and \texttt{Diffusion.\_sample\_graph\_loop} iterate in reverse with \texttt{for step in reversed(range(steps))}.
+  \item The code samples Gaussian noise even at the final step, but the posterior variance at $t=0$ is zero, so the added noise vanishes automatically.
+  \item The same \texttt{p\_sample} function handles both unguided and guided reverse diffusion.
+\end{itemize}
+
+\section{Learned Guidance-Model Training}
+\subsection{What Is Being Trained}
+The repository supports separate noisy-state guidance models:
+\begin{itemize}[leftmargin=1.5em]
+  \item a classifier that predicts whether a polygon score exceeds a threshold, and
+  \item a regressor that predicts the polygon regularity score directly.
+\end{itemize}
+
+Both models are trained on noisy states $x_t$, not only on clean inputs $x_0$. The training loop reuses the forward diffusion corruption from \texttt{Diffusion.q\_sample}.
+
+\subsection{Conceptual Pseudocode}
+\begin{algobox}{Learned Guidance-Model Training: Conceptual Pseudocode}
+  \item Inputs: clean dataset $\mathcal{D}$, targets $y$, diffusion schedule, and guidance model $g_\phi$.
+  \item Repeat until training is complete.
+  \item Sample a clean batch $(x_0, y)$.
+  \item Sample timesteps $t \sim \mathrm{Uniform}(\{0,\dots,T-1\})$ and Gaussian noise $\epsilon \sim \mathcal{N}(0,I)$.
+  \item Corrupt the clean inputs into noisy states $x_t$ with the DDPM forward process.
+  \item Predict $\hat{y} \gets g_\phi(x_t,t)$.
+  \item If the guidance model is a classifier, optimize cross-entropy; otherwise optimize regression MSE.
+  \item Update $\phi$.
+\end{algobox}
+
+\subsection{Python Implementation Algorithm}
+\begin{algobox}{\texttt{train\_guidance\_model\_from\_loaded\_config}}
+  \item Input: guidance-training config \texttt{cfg}.
+  \item Load polygon data and derive targets from the regularity score.
+  \item If \texttt{labels.type == "score\_threshold"}, create binary labels and treat the task as classification; otherwise treat it as score regression.
+  \item Build the guidance network with \texttt{build\_guidance\_model}.
+  \item Create an auxiliary \texttt{Diffusion(\_UnusedDenoiser(), config, device)} object so the script can reuse \texttt{q\_sample} without training a denoiser.
+  \item For each batch, sample \texttt{t}, sample Gaussian noise, compute \texttt{x\_t = forward\_diffusion.q\_sample(...)}, and evaluate the guidance model on \texttt{(x\_t, t)}.
+  \item Apply \texttt{CrossEntropyLoss} for classifier checkpoints or \texttt{MSELoss} for regressor checkpoints.
+  \item Backpropagate, step the optimizer, log accuracy or MAE, and periodically save checkpoints.
+  \item Save a final checkpoint containing the model state, model config, task type, and diffusion metadata.
+\end{algobox}
+
+\subsection{Implementation Notes}
+\begin{itemize}[leftmargin=1.5em]
+  \item The noisy-state guidance model is not the diffusion denoiser; it is a separate network trained to supply a gradient during sampling.
+  \item The training script stores enough metadata in the checkpoint for \texttt{load\_sampling\_guidance} to reconstruct the correct model class at sampling time.
+\end{itemize}
+
+\section{Sampling-Time Guidance}
+\subsection{Guidance Mean Shift}
+In this repository, guidance does not replace the DDPM posterior mean. Instead it adds a gradient-based correction:
+\begin{equation}
+\mu_\theta^{\mathrm{guided}}(x_t,t)
+=
+\mu_\theta(x_t,t) + \tilde{\beta}_t\,g(x_t,t),
+\end{equation}
+which is implemented in \texttt{Diffusion.p\_sample} as
+\begin{equation}
+\texttt{model\_mean = model\_mean + posterior\_var\_t * grad}.
+\end{equation}
+
+The guidance gradient $g(x_t,t)$ can come from:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{classifier guidance}: $\nabla_{x_t}\log p_\phi(y=\text{target}\mid x_t,t)$,
+  \item \textbf{regressor guidance}: $\nabla_{x_t} s_\phi(x_t,t)$ or a target-matching variant,
+  \item \textbf{analytic regularity guidance},
+  \item \textbf{analytic area guidance},
+  \item \textbf{analytic restoration guidance},
+  \item optionally wrapped by a \textbf{schedule}, and
+  \item optionally summed through \textbf{composite guidance}.
+\end{itemize}
+
+\subsection{Conceptual Pseudocode}
+\begin{algobox}{Guided Reverse Diffusion: Conceptual Pseudocode}
+  \item Inputs: trained denoiser $f_\theta$, guidance object $g$, and total steps $T$.
+  \item Initialize $x_T \sim \mathcal{N}(0,I)$.
+  \item For $t = T-1, T-2, \dots, 0$, compute the unguided DDPM posterior mean $\mu_\theta(x_t,t)$.
+  \item Compute the guidance gradient $\nabla_x \gets g(x_t,t)$.
+  \item Shift the reverse mean with $\mu_\theta^{\mathrm{guided}} \gets \mu_\theta + \tilde{\beta}_t \nabla_x$.
+  \item Sample $x_{t-1} \gets \mu_\theta^{\mathrm{guided}} + \sqrt{\tilde{\beta}_t}z$.
+  \item Return the final guided sample $x_0$.
+\end{algobox}
+
+\subsection{Python Implementation Algorithm}
+\begin{algobox}{\texttt{load\_sampling\_guidance} + \texttt{CompositeGuidance} + \texttt{Diffusion.p\_sample}}
+  \item Input: a sampling request with zero or more guidance components.
+  \item For each requested component, either instantiate an analytic guidance object directly or load a classifier/regressor checkpoint and rebuild the model with \texttt{build\_guidance\_model}.
+  \item If the component uses a nontrivial schedule, wrap it in \texttt{ScheduledGuidance}.
+  \item Combine all active components into \texttt{CompositeGuidance(tuple(guidance\_terms))}.
+  \item During each reverse step, \texttt{Diffusion.p\_sample} computes \texttt{model\_output}, converts it to \texttt{x0\_pred}, and forms the unguided posterior mean.
+  \item If \texttt{guidance\_grad} is present, call it on \texttt{(x\_t, t)} or \texttt{(x\_t, t, graph\_batch=batch)}, check that the returned gradient matches the coordinate tensor shape, and update \texttt{model\_mean <- model\_mean + posterior\_var\_t * grad}.
+  \item Sample Gaussian noise and return the next reverse-diffusion state.
+\end{algobox}
+
+\subsection{Implementation Notes}
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{CompositeGuidance} adds gradients from all enabled components.
+  \item \texttt{ScheduledGuidance} multiplies the returned gradient by a timestep-dependent scalar or mask.
+  \item For graph batches, scheduled weights are broadcast from graph-level timesteps to node-level coordinates by indexing with \texttt{graph\_index}.
+  \item The restoration guidance path uses a dedicated timestep-weight function so its effect ramps up later in reverse diffusion.
+\end{itemize}
+
+\section{Minimal Source Snippets}
+The following snippets show the exact implementation points where the training loss and the guided mean shift happen.
+
+\begin{lstlisting}[style=pythonrepo,caption={Core DDPM training loss in \texttt{polydiff/models/diffusion.py}}]
+t = torch.randint(0, self.config.n_steps, (b,), device=self.device, dtype=torch.long)
+noise = torch.randn_like(x0)
+x_t = self.q_sample(x0, t, noise, graph_batch=graph_batch)
+model_output = self.predict_model_output(x_t, t, graph_batch=graph_batch)
+
+if self.config.prediction_target == "epsilon":
+    loss = nn.functional.mse_loss(model_output, noise)
+else:
+    loss = nn.functional.mse_loss(model_output, x0)
+\end{lstlisting}
+
+\begin{lstlisting}[style=pythonrepo,caption={Guided reverse mean shift in \texttt{polydiff/models/diffusion.py}}]
+model_output = self.predict_model_output(x_t, t, graph_batch=graph_batch)
+x0_pred = self._model_output_to_x0(x_t, t, model_output, graph_batch=graph_batch)
+model_mean = self.q_posterior_mean(x0_pred, x_t, t, graph_batch=graph_batch)
+
+if guidance_grad is not None:
+    grad = guidance_grad(x_t, t) if graph_batch is None else guidance_grad(x_t, t, graph_batch=graph_batch)
+    model_mean = model_mean + posterior_var_t * grad
+\end{lstlisting}
+
+\section{Summary}
+At the repository level, the workflow is:
+\begin{enumerate}[leftmargin=1.5em]
+  \item train a DDPM denoiser on noisy polygon states,
+  \item sample from the reverse DDPM chain,
+  \item optionally train a separate noisy-state guidance model, and
+  \item inject guidance during sampling by adding a variance-scaled gradient to the DDPM reverse mean.
+\end{enumerate}
+
+This is the algorithmic bridge between the unguided polygon prior and the later surrogate-guidance experiments.
+
+\end{document}

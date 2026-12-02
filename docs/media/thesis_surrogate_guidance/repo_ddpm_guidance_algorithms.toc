@@ -1,0 +1,25 @@
+\contentsline {section}{\numberline {1}Scope}{2}{section.1}%
+\contentsline {section}{\numberline {2}Primary Source Files}{2}{section.2}%
+\contentsline {section}{\numberline {3}Shared Notation}{2}{section.3}%
+\contentsline {section}{\numberline {4}DDPM Training}{3}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Core Equations}{3}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Conceptual Pseudocode}{3}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}Python Implementation Algorithm}{4}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}Implementation Notes}{4}{subsection.4.4}%
+\contentsline {section}{\numberline {5}DDPM Sampling}{4}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Core Equations}{4}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Conceptual Pseudocode}{5}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Python Implementation Algorithm}{5}{subsection.5.3}%
+\contentsline {subsection}{\numberline {5.4}Implementation Notes}{6}{subsection.5.4}%
+\contentsline {section}{\numberline {6}Learned Guidance-Model Training}{6}{section.6}%
+\contentsline {subsection}{\numberline {6.1}What Is Being Trained}{6}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Conceptual Pseudocode}{6}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Python Implementation Algorithm}{6}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Implementation Notes}{7}{subsection.6.4}%
+\contentsline {section}{\numberline {7}Sampling-Time Guidance}{7}{section.7}%
+\contentsline {subsection}{\numberline {7.1}Guidance Mean Shift}{7}{subsection.7.1}%
+\contentsline {subsection}{\numberline {7.2}Conceptual Pseudocode}{8}{subsection.7.2}%
+\contentsline {subsection}{\numberline {7.3}Python Implementation Algorithm}{8}{subsection.7.3}%
+\contentsline {subsection}{\numberline {7.4}Implementation Notes}{8}{subsection.7.4}%
+\contentsline {section}{\numberline {8}Minimal Source Snippets}{9}{section.8}%
+\contentsline {section}{\numberline {9}Summary}{9}{section.9}%
